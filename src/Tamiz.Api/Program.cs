@@ -1,6 +1,18 @@
+using System.Text;
+using System.Text.Json.Serialization;
+using FluentValidation;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using Tamiz.Api.Common.Errors;
+using Tamiz.Api.Common.OpenApi;
+using Tamiz.Api.Common.Security;
+using Tamiz.Api.Domain.Entities;
+using Tamiz.Api.Domain.Enums;
+using Tamiz.Api.Features.Auth;
 using Tamiz.Api.Features.Health;
 using Tamiz.Api.Persistence;
 
@@ -26,26 +38,82 @@ if (string.IsNullOrWhiteSpace(connectionString))
         "Falta configurar ConnectionStrings:DefaultConnection (User Secrets en local o ConnectionStrings__DefaultConnection en Vercel).");
 }
 
+builder.Services.AddOptions<JwtOptions>()
+    .BindConfiguration(JwtOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>();
+if (jwtOptions is null || string.IsNullOrWhiteSpace(jwtOptions.SigningKey) ||
+    Encoding.UTF8.GetByteCount(jwtOptions.SigningKey) < 32)
+{
+    throw new InvalidOperationException(
+        "Falta configurar Jwt:SigningKey con al menos 32 bytes (User Secrets en local o Jwt__SigningKey en Vercel).");
+}
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
 builder.Services.AddDbContext<TamizDbContext>(options =>
     options.UseNpgsql(connectionString, npgsql =>
     {
         npgsql.CommandTimeout(10);
     }));
 
+builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
+builder.Services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtOptions.Audience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SigningKey)),
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            ClockSkew = TimeSpan.FromSeconds(30),
+            NameClaimType = "sub",
+            RoleClaimType = "role"
+        };
+    });
+
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+    .AddPolicy(AuthorizationPolicies.RequireCandidate, p => p.RequireRole(nameof(UserRole.Candidate)))
+    .AddPolicy(AuthorizationPolicies.RequireRecruiter, p => p.RequireRole(nameof(UserRole.Recruiter)))
+    .AddPolicy(AuthorizationPolicies.RequireAdmin, p => p.RequireRole(nameof(UserRole.Admin)))
+    .AddPolicy(AuthorizationPolicies.RequireCandidateOrRecruiter,
+        p => p.RequireRole(nameof(UserRole.Candidate), nameof(UserRole.Recruiter)));
+
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+});
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Scalar:Enabled"))
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 
 app.MapHealthEndpoints();
+app.MapAuthEndpoints();
 
 app.Run();
