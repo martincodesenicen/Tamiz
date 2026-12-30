@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { Briefcase, User } from 'lucide-react';
+import { BarChart3, Briefcase, FileText, GitCompare, Send, User } from 'lucide-react';
 import { ToastProvider } from './common/components';
 import type { UserRole } from './common/api/types';
 import { AdaptiveShell } from './app/AdaptiveShell';
@@ -9,34 +9,58 @@ import { AppShell, type NavItem } from './app/AppShell';
 import { AuthProvider, useAuth } from './app/AuthProvider';
 import { PublicShell } from './app/PublicShell';
 import { queryClient } from './app/queryClient';
-import { RedirectIfAuthenticated, RequireAuth } from './app/RouteGuards';
+import { RedirectIfAuthenticated, RequireAuth, RequireRole } from './app/RouteGuards';
 import { ThemeProvider } from './app/ThemeProvider';
+import { AnalysesListPage } from './features/analyses/AnalysesListPage';
+import { AnalysisDetailPage } from './features/analyses/AnalysisDetailPage';
+import { CompareAnalysesPage } from './features/analyses/CompareAnalysesPage';
+import { NewAnalysisPage } from './features/analyses/NewAnalysisPage';
 import { AccountPage } from './features/auth/AccountPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
+import { CvDetailPage } from './features/cvs/CvDetailPage';
+import { CvsPage } from './features/cvs/CvsPage';
+import { OffersPage } from './features/jobs/OffersPage';
+import { MyApplicationsPage } from './features/pipeline/MyApplicationsPage';
 import { LandingPage } from './features/public/LandingPage';
 import { PublicJobDetailPage } from './features/public/PublicJobDetailPage';
 import { PublicJobsPage } from './features/public/PublicJobsPage';
 
-function getStage2NavItems(role: UserRole | null): NavItem[] {
-  if (role === 'Admin') {
-    return [{ to: '/cuenta', label: 'Cuenta', icon: User }];
+function getStage3NavItems(role: UserRole | null): NavItem[] {
+  if (role === 'Candidate') {
+    return [
+      { to: '/analisis', label: 'Análisis', icon: BarChart3 },
+      { to: '/analisis/comparar', label: 'Comparar', icon: GitCompare },
+      { to: '/cvs', label: 'Mis CVs', icon: FileText },
+      { to: '/ofertas', label: 'Ofertas', icon: Briefcase },
+      { to: '/postulaciones', label: 'Postulaciones', icon: Send },
+      { to: '/vacantes', label: 'Vacantes abiertas', icon: Briefcase },
+      { to: '/cuenta', label: 'Cuenta', icon: User },
+    ];
   }
-  return [
-    { to: '/vacantes', label: 'Vacantes abiertas', icon: Briefcase },
-    { to: '/cuenta', label: 'Cuenta', icon: User },
-  ];
+
+  if (role === 'Recruiter') {
+    return [
+      { to: '/cvs', label: 'CVs', icon: FileText },
+      { to: '/analisis', label: 'Análisis', icon: BarChart3 },
+      { to: '/analisis/comparar', label: 'Comparar', icon: GitCompare },
+      { to: '/vacantes', label: 'Vacantes abiertas', icon: Briefcase },
+      { to: '/cuenta', label: 'Cuenta', icon: User },
+    ];
+  }
+
+  return [{ to: '/cuenta', label: 'Cuenta', icon: User }];
 }
 
 function AuthenticatedShell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  return <AppShell navItems={getStage2NavItems(user?.role ?? null)}>{children}</AppShell>;
+  return <AppShell navItems={getStage3NavItems(user?.role ?? null)}>{children}</AppShell>;
 }
 
-function AdaptiveStage2Shell({ children }: { children: ReactNode }) {
+function AdaptiveStage3Shell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   return (
-    <AdaptiveShell navItems={getStage2NavItems(user?.role ?? null)}>
+    <AdaptiveShell navItems={getStage3NavItems(user?.role ?? null)}>
       {children}
     </AdaptiveShell>
   );
@@ -61,17 +85,17 @@ export function App() {
                 <Route
                   path="/vacantes"
                   element={
-                    <AdaptiveStage2Shell>
+                    <AdaptiveStage3Shell>
                       <PublicJobsPage />
-                    </AdaptiveStage2Shell>
+                    </AdaptiveStage3Shell>
                   }
                 />
                 <Route
                   path="/vacantes/:slug"
                   element={
-                    <AdaptiveStage2Shell>
+                    <AdaptiveStage3Shell>
                       <PublicJobDetailPage />
-                    </AdaptiveStage2Shell>
+                    </AdaptiveStage3Shell>
                   }
                 />
                 <Route
@@ -95,6 +119,102 @@ export function App() {
                   }
                 />
                 <Route
+                  path="/cvs"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate', 'Recruiter']}>
+                          <CvsPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/cvs/:id"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate', 'Recruiter']}>
+                          <CvDetailPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/ofertas"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate']}>
+                          <OffersPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/analisis"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate', 'Recruiter']}>
+                          <AnalysesListPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/analisis/nuevo"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate', 'Recruiter']}>
+                          <NewAnalysisPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/analisis/comparar"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate', 'Recruiter']}>
+                          <CompareAnalysesPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/analisis/:id"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate', 'Recruiter']}>
+                          <AnalysisDetailPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/postulaciones"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Candidate']}>
+                          <MyApplicationsPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
                   path="/cuenta"
                   element={
                     <AuthenticatedShell>
@@ -104,7 +224,6 @@ export function App() {
                     </AuthenticatedShell>
                   }
                 />
-                <Route path="/analisis" element={<Navigate to="/cuenta" replace />} />
                 <Route path="/vacantes-gestion" element={<Navigate to="/cuenta" replace />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

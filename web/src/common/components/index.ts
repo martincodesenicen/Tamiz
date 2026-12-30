@@ -12,5 +12,7 @@ export { StatusTag, type StatusTagProps, type StatusTone } from './StatusTag';
 export { Pagination, type PaginationProps } from './Pagination';
 export { DataTable, type DataTableProps, type DataTableColumn } from './DataTable';
 export { Dialog, type DialogProps } from './Dialog';
+export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog';
+export { ScoreBar, type ScoreBarProps, type ScoreBarTone } from './ScoreBar';
 export { ToastProvider, useToast, type ToastTone } from './Toast';
 export { SkillListInput, type SkillListInputProps } from './SkillListInput';

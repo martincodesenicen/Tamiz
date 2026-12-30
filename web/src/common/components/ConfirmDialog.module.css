@@ -1,0 +1,9 @@
+.message {
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.errorWrap {
+  margin-top: var(--space-4);
+}

@@ -204,9 +204,14 @@ export function PublicJobDetailPage() {
               <dd className={styles.confirmationMono}>{application.applicationId}</dd>
             </div>
           </dl>
-          <Link to="/vacantes" className={styles.secondaryLink}>
-            Explorar otras vacantes
-          </Link>
+          <div className={styles.panelActions}>
+            <Link to="/postulaciones" className={styles.primaryLink}>
+              Ver mis postulaciones
+            </Link>
+            <Link to="/vacantes" className={styles.secondaryLink}>
+              Explorar otras vacantes
+            </Link>
+          </div>
         </div>
       );
     }
@@ -238,17 +243,21 @@ export function PublicJobDetailPage() {
         <div className={styles.applyPanel}>
           <h2 className={styles.panelTitle}>Postularse</h2>
           <p className={styles.panelText}>
-            Todavía no tenés CVs cargados en tu cuenta. La gestión de CVs se incorpora en la
-            próxima etapa del frontend; si ya cargás uno desde la API, actualizá el listado.
+            Todavía no tenés CVs cargados en tu cuenta. Subí uno para enviar tu postulación.
           </p>
-          <Button
-            variant="secondary"
-            fullWidth
-            loading={cvsQuery.isFetching}
-            onClick={() => void cvsQuery.refetch()}
-          >
-            Actualizar CVs
-          </Button>
+          <div className={styles.panelActions}>
+            <Link to="/cvs" className={styles.primaryLink}>
+              Ir a Mis CVs
+            </Link>
+            <Button
+              variant="secondary"
+              fullWidth
+              loading={cvsQuery.isFetching}
+              onClick={() => void cvsQuery.refetch()}
+            >
+              Actualizar CVs
+            </Button>
+          </div>
         </div>
       );
     }
@@ -301,14 +310,19 @@ export function PublicJobDetailPage() {
             <ErrorBanner error={applyMutation.error} />
           )}
 
-          <Button
-            type="submit"
-            variant="primary"
-            fullWidth
-            loading={applyMutation.isPending}
-          >
-            Enviar postulación
-          </Button>
+          <div className={styles.panelActions}>
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              loading={applyMutation.isPending}
+            >
+              Enviar postulación
+            </Button>
+            <Link to="/cvs" className={styles.secondaryLink}>
+              Administrar mis CVs
+            </Link>
+          </div>
         </form>
       </div>
     );
