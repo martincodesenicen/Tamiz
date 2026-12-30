@@ -15,6 +15,9 @@ using Tamiz.Api.Domain.Enums;
 using Tamiz.Api.Features.Auth;
 using Tamiz.Api.Features.Health;
 using Tamiz.Api.Persistence;
+using Microsoft.AspNetCore.Http.Features;
+using Tamiz.Api.Features.Cvs;
+using Tamiz.Api.Services.Parsing;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +53,18 @@ if (jwtOptions is null || string.IsNullOrWhiteSpace(jwtOptions.SigningKey) ||
     throw new InvalidOperationException(
         "Falta configurar Jwt:SigningKey con al menos 32 bytes (User Secrets en local o Jwt__SigningKey en Vercel).");
 }
+
+builder.Services.AddOptions<CvProcessingOptions>()
+    .BindConfiguration(CvProcessingOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 4 * 1024 * 1024 + 256 * 1024;
+});
+
+builder.Services.AddSingleton<ICvTextExtractor, CvTextExtractor>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -115,5 +130,6 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Scalar:
 
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
+app.MapCvEndpoints();
 
 app.Run();

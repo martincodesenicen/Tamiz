@@ -13,6 +13,24 @@ public sealed class GlobalExceptionHandler(
         Exception exception,
         CancellationToken cancellationToken)
     {
+		if (exception is BadHttpRequestException badRequest)
+				{
+					httpContext.Response.StatusCode = badRequest.StatusCode;
+
+					return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+					{
+						HttpContext = httpContext,
+						Exception = exception,
+						ProblemDetails = new ProblemDetails
+						{
+							Status = badRequest.StatusCode,
+							Title = "Solicitud inválida",
+							Detail = environment.IsDevelopment()
+								? badRequest.Message
+								: "La solicitud no cumple el formato o tamaño esperado."
+						}
+					});
+				}
         logger.LogError(
             exception,
             "Excepción no controlada en {Method} {Path}",
