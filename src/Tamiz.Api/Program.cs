@@ -19,6 +19,8 @@ using Microsoft.AspNetCore.Http.Features;
 using Tamiz.Api.Features.Cvs;
 using Tamiz.Api.Services.Parsing;
 using Tamiz.Api.Features.Jobs;
+using Tamiz.Api.Features.Analyses;
+using Tamiz.Api.Services.Scoring;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -66,6 +68,13 @@ builder.Services.Configure<FormOptions>(options =>
 });
 
 builder.Services.AddSingleton<ICvTextExtractor, CvTextExtractor>();
+
+builder.Services.AddOptions<ScoringOptions>()
+    .BindConfiguration(ScoringOptions.SectionName)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddSingleton<IDeterministicScorer, DeterministicScorer>();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -133,5 +142,6 @@ app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapCvEndpoints();
 app.MapJobEndpoints();
+app.MapAnalysisEndpoints();
 
 app.Run();
