@@ -1,0 +1,25 @@
+.surface {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface-elevated);
+}
+
+.subtle {
+  background-color: var(--color-surface);
+}
+
+.padNone {
+  padding: 0;
+}
+
+.padSm {
+  padding: var(--space-4);
+}
+
+.padMd {
+  padding: var(--space-5);
+}
+
+.padLg {
+  padding: var(--space-6);
+}
