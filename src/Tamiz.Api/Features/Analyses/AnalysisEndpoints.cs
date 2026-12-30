@@ -1,40 +1,19 @@
 using System.Security.Claims;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Tamiz.Api.Common.Pagination;
 using Tamiz.Api.Common.Security;
 using Tamiz.Api.Common.Validation;
-using Tamiz.Api.Domain.Entities;
 using Tamiz.Api.Domain.Enums;
 using Tamiz.Api.Persistence;
 using Tamiz.Api.Services.Ai;
-using Tamiz.Api.Services.Parsing;
 using Tamiz.Api.Services.Scoring;
 
 namespace Tamiz.Api.Features.Analyses;
 
 public static class AnalysisEndpoints
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter() }
-    };
-
-    private sealed record AccessibleInputs(
-        Guid CvId,
-        string CvLabel,
-        string CvContentHash,
-        string CvExtractedText,
-        string CvFormatWarningsJson,
-        Guid JobId,
-        string JobTitle,
-        string JobContentHash,
-        string JobRawDescription,
-        List<string> MustHaveSkills,
-        List<string> NiceToHaveSkills);
-
     public static IEndpointRouteBuilder MapAnalysisEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/analyses")
@@ -55,6 +34,12 @@ public static class AnalysisEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithSummary("Ejecuta un análisis híbrido (determinista + IA) con caché SHA-256 y fallback ante fallos.");
+
+        group.MapGet("/compare", CompareByJobAsync)
+            .Produces<AnalysisComparisonResponse>(StatusCodes.Status200OK)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .WithSummary("Compara la evolución cronológica de los análisis propios contra una misma oferta.");
 
         group.MapGet("", ListMineAsync)
             .Produces<PagedResponse<AnalysisSummaryResponse>>(StatusCodes.Status200OK)
@@ -131,91 +116,29 @@ public static class AnalysisEndpoints
             return error!;
         }
 
-        var cacheKey = AnalysisCacheKey.Compute(
-            inputs.CvContentHash,
-            inputs.JobContentHash,
-            scorer.ScoringVersion,
-            semanticEvaluator.PromptVersion,
-            audience);
+        var exec = await AnalysisRunner.ExecuteOrGetCachedAsync(
+            initiatedByUserId: userId,
+            audience: audience,
+            inputs: inputs,
+            forceReanalyze: request.ForceReanalyze,
+            executeAi: true,
+            skipAiReason: SemanticFailureCodes.Disabled,
+            db: db,
+            scorer: scorer,
+            semanticEvaluator: semanticEvaluator,
+            ct: ct);
 
         var logger = loggerFactory.CreateLogger("Tamiz.Analyses");
+        var run = exec.Run;
 
-        if (!request.ForceReanalyze)
+        if (exec.CacheHit)
         {
-            var cached = await db.AnalysisRuns
-                .AsNoTracking()
-                .Where(a => a.InitiatedByUserId == userId &&
-                            a.CacheKey == cacheKey &&
-                            a.Status == AnalysisStatus.Completed)
-                .OrderByDescending(a => a.CreatedAt)
-                .FirstOrDefaultAsync(ct);
+            logger.LogInformation(
+                "Cache hit en análisis {AnalysisRunId} para usuario {UserId} (audience={Audience})",
+                run.Id, userId, audience);
 
-            if (cached is not null)
-            {
-                logger.LogInformation(
-                    "Cache hit en análisis {AnalysisRunId} para usuario {UserId} (audience={Audience})",
-                    cached.Id, userId, audience);
-
-                return Results.Ok(ToDetailResponse(cached, inputs.CvLabel, inputs.JobTitle, cacheHit: true, scorer));
-            }
+            return Results.Ok(AnalysisRunner.ToDetailResponse(run, inputs.CvLabel, inputs.JobTitle, cacheHit: true, scorer));
         }
-
-        var detResult = scorer.Score(
-            inputs.CvExtractedText,
-            inputs.JobRawDescription,
-            inputs.MustHaveSkills,
-            inputs.NiceToHaveSkills);
-
-        var semanticOutcome = await semanticEvaluator.EvaluateAsync(
-            new SemanticEvaluationRequest(
-                Audience: audience,
-                CvExtractedText: inputs.CvExtractedText,
-                CvFormatWarnings: DeserializeWarnings(inputs.CvFormatWarningsJson),
-                JobTitle: inputs.JobTitle,
-                JobRawDescription: inputs.JobRawDescription,
-                MustHaveSkills: inputs.MustHaveSkills,
-                NiceToHaveSkills: inputs.NiceToHaveSkills,
-                DeterministicResult: detResult),
-            ct);
-
-        var combined = scorer.CombineWithAi(
-            detResult.DeterministicScore,
-            semanticOutcome.AiScore,
-            detResult.MustHavesTotal,
-            detResult.MustHavesMet);
-
-        var run = new AnalysisRun
-        {
-            Id = Guid.NewGuid(),
-            InitiatedByUserId = userId,
-            Audience = audience,
-            CvDocumentId = inputs.CvId,
-            JobPostingId = inputs.JobId,
-            CacheKey = cacheKey,
-            Status = semanticOutcome.TargetStatus,
-            FailureReason = semanticOutcome.FailureReason,
-            DeterministicScore = detResult.DeterministicScore,
-            AiScore = semanticOutcome.AiScore,
-            RawCombinedScore = combined.RawCombinedScore,
-            FinalScore = combined.FinalScore,
-            MustHavesTotal = detResult.MustHavesTotal,
-            MustHavesMet = detResult.MustHavesMet,
-            AllMustHavesMet = detResult.AllMustHavesMet,
-            ScoringVersion = detResult.ScoringVersion,
-            PromptVersion = semanticOutcome.PromptVersion,
-            ModelName = semanticOutcome.ModelName,
-            InputTokens = semanticOutcome.InputTokens,
-            OutputTokens = semanticOutcome.OutputTokens,
-            DurationMs = semanticOutcome.DurationMs,
-            DeterministicDetail = JsonSerializer.Serialize(detResult, JsonOptions),
-            SemanticDetail = semanticOutcome.Detail is null
-                ? null
-                : JsonSerializer.Serialize(semanticOutcome.Detail, JsonOptions),
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-
-        db.AnalysisRuns.Add(run);
-        await db.SaveChangesAsync(ct);
 
         logger.LogInformation(
             "Análisis creado {AnalysisRunId} por {UserId} ({Audience}): status={Status}, det={Det}, ai={Ai}, final={Final}, tokens={InTok}/{OutTok}, ms={DurationMs}",
@@ -223,7 +146,53 @@ public static class AnalysisEndpoints
 
         return Results.Created(
             $"/api/analyses/{run.Id}",
-            ToDetailResponse(run, inputs.CvLabel, inputs.JobTitle, cacheHit: false, scorer));
+            AnalysisRunner.ToDetailResponse(run, inputs.CvLabel, inputs.JobTitle, cacheHit: false, scorer));
+    }
+
+    private static async Task<IResult> CompareByJobAsync(
+        ClaimsPrincipal principal,
+        TamizDbContext db,
+        [FromQuery] Guid jobPostingId,
+        CancellationToken ct = default)
+    {
+        if (jobPostingId == Guid.Empty)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["jobPostingId"] = ["El parámetro jobPostingId es obligatorio."]
+            });
+        }
+
+        var userId = principal.GetUserId();
+
+        var records = await db.AnalysisRuns
+            .AsNoTracking()
+            .Where(a => a.InitiatedByUserId == userId && a.JobPostingId == jobPostingId)
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(50)
+            .Select(a => new
+            {
+                Run = a,
+                CvLabel = a.CvDocument.Label,
+                JobTitle = a.JobPosting.Title
+            })
+            .ToListAsync(ct);
+
+        if (records.Count == 0)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Sin análisis comparables",
+                detail: "No existen análisis propios asociados a esa oferta.");
+        }
+
+        records.Reverse();
+        var runs = records.Select(r => r.Run).ToList();
+        var cvLabels = records
+            .GroupBy(r => r.Run.CvDocumentId)
+            .ToDictionary(g => g.Key, g => g.First().CvLabel);
+
+        return Results.Ok(AnalysisComparisonBuilder.Build(jobPostingId, records[0].JobTitle, runs, cvLabels));
     }
 
     private static async Task<IResult> ListMineAsync(
@@ -311,7 +280,7 @@ public static class AnalysisEndpoints
 
         return record is null
             ? AnalysisNotFound()
-            : Results.Ok(ToDetailResponse(record.Run, record.CvLabel, record.JobTitle, cacheHit: false, scorer));
+            : Results.Ok(AnalysisRunner.ToDetailResponse(record.Run, record.CvLabel, record.JobTitle, cacheHit: false, scorer));
     }
 
     private static async Task<IResult> RetrySemanticAsync(
@@ -343,13 +312,13 @@ public static class AnalysisEndpoints
                 detail: "Este análisis ya cuenta con evaluación semántica completada. Usá POST /api/analyses con forceReanalyze=true si querés crear una nueva corrida.");
         }
 
-        var detResult = JsonSerializer.Deserialize<DeterministicScoreResult>(run.DeterministicDetail, JsonOptions)!;
+        var detResult = AnalysisRunner.DeserializeDeterministic(run.DeterministicDetail);
 
         var semanticOutcome = await semanticEvaluator.EvaluateAsync(
             new SemanticEvaluationRequest(
                 Audience: run.Audience,
                 CvExtractedText: run.CvDocument.ExtractedText,
-                CvFormatWarnings: DeserializeWarnings(run.CvDocument.FormatWarnings),
+                CvFormatWarnings: AnalysisRunner.DeserializeWarnings(run.CvDocument.FormatWarnings),
                 JobTitle: run.JobPosting.Title,
                 JobRawDescription: run.JobPosting.RawDescription,
                 MustHaveSkills: run.JobPosting.MustHaveSkills,
@@ -381,7 +350,7 @@ public static class AnalysisEndpoints
         run.DurationMs = semanticOutcome.DurationMs;
         run.SemanticDetail = semanticOutcome.Detail is null
             ? null
-            : JsonSerializer.Serialize(semanticOutcome.Detail, JsonOptions);
+            : JsonSerializer.Serialize(semanticOutcome.Detail, AnalysisRunner.JsonOptions);
 
         await db.SaveChangesAsync(ct);
 
@@ -390,10 +359,10 @@ public static class AnalysisEndpoints
             "Reintento semántico en {AnalysisRunId} por {UserId}: status={Status}, ai={Ai}, final={Final}, ms={DurationMs}",
             run.Id, userId, run.Status, run.AiScore, run.FinalScore, run.DurationMs);
 
-        return Results.Ok(ToDetailResponse(run, run.CvDocument.Label, run.JobPosting.Title, cacheHit: false, scorer));
+        return Results.Ok(AnalysisRunner.ToDetailResponse(run, run.CvDocument.Label, run.JobPosting.Title, cacheHit: false, scorer));
     }
 
-    private static async Task<(AccessibleInputs? Inputs, IResult? Error)> TryLoadAccessibleInputsAsync(
+    private static async Task<(AnalysisExecutionInputs? Inputs, IResult? Error)> TryLoadAccessibleInputsAsync(
         Guid cvDocumentId,
         Guid jobPostingId,
         Guid userId,
@@ -459,7 +428,7 @@ public static class AnalysisEndpoints
                 detail: "No existe una oferta o vacante accesible con ese identificador."));
         }
 
-        return (new AccessibleInputs(
+        return (new AnalysisExecutionInputs(
             cv.Id,
             cv.Label,
             cv.ContentHash,
@@ -472,61 +441,6 @@ public static class AnalysisEndpoints
             job.MustHaveSkills,
             job.NiceToHaveSkills), null);
     }
-
-    private static AnalysisDetailResponse ToDetailResponse(
-        AnalysisRun run,
-        string cvLabel,
-        string jobTitle,
-        bool cacheHit,
-        IDeterministicScorer scorer)
-    {
-        var detDetail = JsonSerializer.Deserialize<DeterministicScoreResult>(run.DeterministicDetail, JsonOptions)!;
-        var semDetail = string.IsNullOrWhiteSpace(run.SemanticDetail)
-            ? null
-            : JsonSerializer.Deserialize<SemanticDetail>(run.SemanticDetail, JsonOptions);
-
-        var combined = scorer.CombineWithAi(
-            run.DeterministicScore,
-            run.AiScore,
-            run.MustHavesTotal,
-            run.MustHavesMet);
-
-        return new AnalysisDetailResponse(
-            Id: run.Id,
-            CacheHit: cacheHit,
-            Audience: run.Audience,
-            Status: run.Status,
-            FailureReason: run.FailureReason,
-            CvDocumentId: run.CvDocumentId,
-            CvLabel: cvLabel,
-            JobPostingId: run.JobPostingId,
-            JobTitle: jobTitle,
-            CacheKey: run.CacheKey,
-            DeterministicScore: run.DeterministicScore,
-            AiScore: run.AiScore,
-            RawCombinedScore: run.RawCombinedScore,
-            FinalScore: run.FinalScore,
-            MustHaveCapApplied: combined.MustHaveCapApplied,
-            MustHaveCapLimit: combined.CapLimit,
-            MustHaveCapReason: combined.CapReason,
-            MustHavesMet: run.MustHavesMet,
-            MustHavesTotal: run.MustHavesTotal,
-            AllMustHavesMet: run.AllMustHavesMet,
-            ScoringVersion: run.ScoringVersion,
-            PromptVersion: run.PromptVersion,
-            ModelName: run.ModelName,
-            InputTokens: run.InputTokens,
-            OutputTokens: run.OutputTokens,
-            DurationMs: run.DurationMs,
-            DeterministicDetail: detDetail,
-            SemanticDetail: semDetail,
-            CreatedAt: run.CreatedAt);
-    }
-
-    private static IReadOnlyList<FormatWarning> DeserializeWarnings(string json) =>
-        string.IsNullOrWhiteSpace(json)
-            ? []
-            : JsonSerializer.Deserialize<List<FormatWarning>>(json, JsonOptions) ?? [];
 
     private static IResult AnalysisNotFound() =>
         Results.Problem(

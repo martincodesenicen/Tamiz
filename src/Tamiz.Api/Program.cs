@@ -22,6 +22,7 @@ using Tamiz.Api.Features.Jobs;
 using Tamiz.Api.Features.Analyses;
 using Tamiz.Api.Services.Scoring;
 using Tamiz.Api.Services.Ai;
+using Tamiz.Api.Features.Pipeline;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -146,5 +147,6 @@ app.MapAuthEndpoints();
 app.MapCvEndpoints();
 app.MapJobEndpoints();
 app.MapAnalysisEndpoints();
+app.MapPipelineEndpoints();
 
 app.Run();
