@@ -18,6 +18,7 @@ using Tamiz.Api.Persistence;
 using Microsoft.AspNetCore.Http.Features;
 using Tamiz.Api.Features.Cvs;
 using Tamiz.Api.Services.Parsing;
+using Tamiz.Api.Features.Jobs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -131,5 +132,6 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Scalar:
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapCvEndpoints();
+app.MapJobEndpoints();
 
 app.Run();
