@@ -21,6 +21,7 @@ using Tamiz.Api.Services.Parsing;
 using Tamiz.Api.Features.Jobs;
 using Tamiz.Api.Features.Analyses;
 using Tamiz.Api.Services.Scoring;
+using Tamiz.Api.Services.Ai;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -75,6 +76,8 @@ builder.Services.AddOptions<ScoringOptions>()
     .ValidateOnStart();
 
 builder.Services.AddSingleton<IDeterministicScorer, DeterministicScorer>();
+
+builder.Services.AddAiServices(builder.Configuration);
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
