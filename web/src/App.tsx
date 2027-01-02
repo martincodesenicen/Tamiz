@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { BarChart3, Briefcase, FileText, GitCompare, Send, User } from 'lucide-react';
+import {
+  BarChart3,
+  Briefcase,
+  ClipboardList,
+  FileText,
+  GitCompare,
+  Send,
+  User,
+} from 'lucide-react';
 import { ToastProvider } from './common/components';
 import type { UserRole } from './common/api/types';
 import { AdaptiveShell } from './app/AdaptiveShell';
@@ -21,12 +29,15 @@ import { RegisterPage } from './features/auth/RegisterPage';
 import { CvDetailPage } from './features/cvs/CvDetailPage';
 import { CvsPage } from './features/cvs/CvsPage';
 import { OffersPage } from './features/jobs/OffersPage';
+import { VacanciesPage } from './features/jobs/VacanciesPage';
+import { ApplicationDetailPage } from './features/pipeline/ApplicationDetailPage';
 import { MyApplicationsPage } from './features/pipeline/MyApplicationsPage';
+import { VacancyDetailPage } from './features/pipeline/VacancyDetailPage';
 import { LandingPage } from './features/public/LandingPage';
 import { PublicJobDetailPage } from './features/public/PublicJobDetailPage';
 import { PublicJobsPage } from './features/public/PublicJobsPage';
 
-function getStage3NavItems(role: UserRole | null): NavItem[] {
+function getNavItems(role: UserRole | null): NavItem[] {
   if (role === 'Candidate') {
     return [
       { to: '/analisis', label: 'Análisis', icon: BarChart3 },
@@ -41,6 +52,7 @@ function getStage3NavItems(role: UserRole | null): NavItem[] {
 
   if (role === 'Recruiter') {
     return [
+      { to: '/vacantes-gestion', label: 'Mis vacantes', icon: ClipboardList },
       { to: '/cvs', label: 'CVs', icon: FileText },
       { to: '/analisis', label: 'Análisis', icon: BarChart3 },
       { to: '/analisis/comparar', label: 'Comparar', icon: GitCompare },
@@ -54,15 +66,13 @@ function getStage3NavItems(role: UserRole | null): NavItem[] {
 
 function AuthenticatedShell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  return <AppShell navItems={getStage3NavItems(user?.role ?? null)}>{children}</AppShell>;
+  return <AppShell navItems={getNavItems(user?.role ?? null)}>{children}</AppShell>;
 }
 
-function AdaptiveStage3Shell({ children }: { children: ReactNode }) {
+function AdaptiveAppShell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   return (
-    <AdaptiveShell navItems={getStage3NavItems(user?.role ?? null)}>
-      {children}
-    </AdaptiveShell>
+    <AdaptiveShell navItems={getNavItems(user?.role ?? null)}>{children}</AdaptiveShell>
   );
 }
 
@@ -85,17 +95,17 @@ export function App() {
                 <Route
                   path="/vacantes"
                   element={
-                    <AdaptiveStage3Shell>
+                    <AdaptiveAppShell>
                       <PublicJobsPage />
-                    </AdaptiveStage3Shell>
+                    </AdaptiveAppShell>
                   }
                 />
                 <Route
                   path="/vacantes/:slug"
                   element={
-                    <AdaptiveStage3Shell>
+                    <AdaptiveAppShell>
                       <PublicJobDetailPage />
-                    </AdaptiveStage3Shell>
+                    </AdaptiveAppShell>
                   }
                 />
                 <Route
@@ -215,6 +225,42 @@ export function App() {
                   }
                 />
                 <Route
+                  path="/vacantes-gestion"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Recruiter']}>
+                          <VacanciesPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/vacantes-gestion/:jobId"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Recruiter']}>
+                          <VacancyDetailPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
+                  path="/postulaciones/:applicationId"
+                  element={
+                    <AuthenticatedShell>
+                      <RequireAuth>
+                        <RequireRole roles={['Recruiter']}>
+                          <ApplicationDetailPage />
+                        </RequireRole>
+                      </RequireAuth>
+                    </AuthenticatedShell>
+                  }
+                />
+                <Route
                   path="/cuenta"
                   element={
                     <AuthenticatedShell>
@@ -224,7 +270,6 @@ export function App() {
                     </AuthenticatedShell>
                   }
                 />
-                <Route path="/vacantes-gestion" element={<Navigate to="/cuenta" replace />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>

@@ -1,12 +1,14 @@
 import { apiRequest } from '../../common/api/client';
 import type {
   CreateAdHocJobRequest,
+  CreateVacancyRequest,
   JobDetailResponse,
   JobPostingKind,
   JobPostingStatus,
   JobSummaryResponse,
   PagedResponse,
   UpdateJobRequest,
+  UpdateJobStatusRequest,
 } from '../../common/api/types';
 
 export interface FetchJobsParams {
@@ -35,6 +37,13 @@ export function fetchJobById(id: string, signal?: AbortSignal): Promise<JobDetai
   });
 }
 
+export function createVacancy(payload: CreateVacancyRequest): Promise<JobDetailResponse> {
+  return apiRequest<JobDetailResponse>('/api/jobs/vacancies', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function createAdHocJob(payload: CreateAdHocJobRequest): Promise<JobDetailResponse> {
   return apiRequest<JobDetailResponse>('/api/jobs/ad-hoc', {
     method: 'POST',
@@ -45,6 +54,16 @@ export function createAdHocJob(payload: CreateAdHocJobRequest): Promise<JobDetai
 export function updateJob(id: string, payload: UpdateJobRequest): Promise<JobDetailResponse> {
   return apiRequest<JobDetailResponse>(`/api/jobs/${encodeURIComponent(id)}`, {
     method: 'PUT',
+    body: payload,
+  });
+}
+
+export function updateJobStatus(
+  id: string,
+  payload: UpdateJobStatusRequest
+): Promise<JobDetailResponse> {
+  return apiRequest<JobDetailResponse>(`/api/jobs/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
     body: payload,
   });
 }
