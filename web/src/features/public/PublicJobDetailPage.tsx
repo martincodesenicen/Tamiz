@@ -25,6 +25,7 @@ import {
   formatDateTime,
 } from '../../common/lib/format';
 import { applyToPublicJob, fetchCandidateCvs, fetchPublicJobBySlug } from './api';
+import { fetchMyApplications, updateMyApplicationCv } from '../pipeline/candidateApi';
 import styles from './PublicJobDetailPage.module.css';
 
 const CV_PAGE_SIZE = 50;
@@ -61,36 +62,25 @@ export function PublicJobDetailPage() {
     queryFn: ({ signal }) => fetchCandidateCvs(cvPage, CV_PAGE_SIZE, signal),
     enabled: isCandidate && jobQuery.isSuccess,
   });
-  
-	const myAppsQuery = useQuery({
-	  queryKey: ['my-applications', 'public-job-check'],
-	  queryFn: ({ signal }) => fetchMyApplications(1, 50, signal),
-	  enabled: isCandidate && jobQuery.isSuccess,
-	});
-	
-	const existingApplication =
-	  application ??
-	  myAppsQuery.data?.items.find((item) => item.jobPostingId === jobQuery.data?.id) ??
-	  null;
 
+  const myAppsQuery = useQuery({
+    queryKey: ['my-applications', 'public-job-check'],
+    queryFn: ({ signal }) => fetchMyApplications(1, 50, signal),
+    enabled: isCandidate && jobQuery.isSuccess,
+  });
 
-	const updateCvMutation = useMutation({
-	  mutationFn: (cvDocumentId: string) => {
-		if (!existingApplication) {
-		  throw new Error('No hay postulación para actualizar.');
-		}
-		return updateMyApplicationCv(existingApplication.applicationId, { cvDocumentId });
-	  },
-	  onSuccess: (updated) => {
-		setApplication(updated);
-		setLocalError(null);
-		notify('CV de la postulación actualizado.', 'success');
-		void myAppsQuery.refetch();
-	  },
-	});
+  const existingApplication =
+    application ??
+    myAppsQuery.data?.items.find((item) => item.jobPostingId === jobQuery.data?.id) ??
+    null;
+
   const cvItems = cvsQuery.data?.items ?? [];
-  const activeCvId =
-    cvItems.some((item) => item.id === selectedCvId) ? selectedCvId : cvItems[0]?.id ?? '';
+  const activeCvId = cvItems.some((item) => item.id === selectedCvId)
+    ? selectedCvId
+    : existingApplication?.cvDocumentId &&
+        cvItems.some((item) => item.id === existingApplication.cvDocumentId)
+      ? existingApplication.cvDocumentId
+      : (cvItems[0]?.id ?? '');
 
   const applyMutation = useMutation({
     mutationFn: (cvDocumentId: string) => applyToPublicJob(slug, { cvDocumentId }),
@@ -98,6 +88,22 @@ export function PublicJobDetailPage() {
       setApplication(result);
       setLocalError(null);
       notify('Postulación registrada.', 'success');
+      void myAppsQuery.refetch();
+    },
+  });
+
+  const updateCvMutation = useMutation({
+    mutationFn: (cvDocumentId: string) => {
+      if (!existingApplication) {
+        throw new Error('No hay postulación para actualizar.');
+      }
+      return updateMyApplicationCv(existingApplication.applicationId, { cvDocumentId });
+    },
+    onSuccess: (updated) => {
+      setApplication(updated);
+      setLocalError(null);
+      notify('CV de la postulación actualizado.', 'success');
+      void myAppsQuery.refetch();
     },
   });
 
@@ -202,34 +208,97 @@ export function PublicJobDetailPage() {
       );
     }
 
-    if (application) {
+    if (myAppsQuery.isPending && !application) {
+      return (
+        <div className={styles.applyPanel}>
+          <h2 className={styles.panelTitle}>Postulación</h2>
+          <Skeleton width="100%" height="2.5rem" />
+          <Skeleton width="100%" height="2.5rem" />
+        </div>
+      );
+    }
+
+    if (existingApplication) {
+      const hasCvList = cvItems.length > 0;
+      const isSameCv = activeCvId === existingApplication.cvDocumentId;
+
       return (
         <div className={styles.confirmation}>
           <div className={styles.confirmationHeader}>
-            <h2 className={styles.panelTitle}>Postulación enviada</h2>
-            <StatusTag tone={applicationStatusTones[application.status]}>
-              {applicationStatusLabels[application.status]}
+            <h2 className={styles.panelTitle}>Ya te postulaste</h2>
+            <StatusTag tone={applicationStatusTones[existingApplication.status]}>
+              {applicationStatusLabels[existingApplication.status]}
             </StatusTag>
           </div>
           <p className={styles.panelText}>
-            Tu envío quedó registrado para esta vacante.
+            Tu envío ya está registrado para esta vacante. Podés actualizar el CV enviado si querés
+            usar otra versión.
           </p>
           <dl className={styles.confirmationList}>
             <div className={styles.confirmationRow}>
               <dt className={styles.confirmationLabel}>CV enviado</dt>
-              <dd className={styles.confirmationValue}>{application.cvLabel}</dd>
+              <dd className={styles.confirmationValue}>{existingApplication.cvLabel}</dd>
             </div>
             <div className={styles.confirmationRow}>
               <dt className={styles.confirmationLabel}>Fecha</dt>
               <dd className={`${styles.confirmationValue} tabular`}>
-                {formatDateTime(application.appliedAt)}
+                {formatDateTime(existingApplication.appliedAt)}
               </dd>
             </div>
             <div className={styles.confirmationRow}>
               <dt className={styles.confirmationLabel}>Identificador</dt>
-              <dd className={styles.confirmationMono}>{application.applicationId}</dd>
+              <dd className={styles.confirmationMono}>{existingApplication.applicationId}</dd>
             </div>
           </dl>
+
+          {hasCvList && (
+            <form
+              className={styles.applyForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!activeCvId || isSameCv) {
+                  return;
+                }
+                setLocalError(null);
+                updateCvMutation.mutate(activeCvId);
+              }}
+              noValidate
+            >
+              <Field id="update-cv-select" label="Cambiar CV enviado">
+                <Select
+                  id="update-cv-select"
+                  value={activeCvId}
+                  onChange={(event) => {
+                    setSelectedCvId(event.target.value);
+                    setLocalError(null);
+                    if (updateCvMutation.isError) {
+                      updateCvMutation.reset();
+                    }
+                  }}
+                  disabled={updateCvMutation.isPending}
+                >
+                  {cvItems.map((cv) => (
+                    <option key={cv.id} value={cv.id}>
+                      {cv.label} ({cvFormatLabels[cv.sourceFormat]})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              {updateCvMutation.isError && <ErrorBanner error={updateCvMutation.error} />}
+
+              <Button
+                type="submit"
+                variant="secondary"
+                fullWidth
+                disabled={isSameCv}
+                loading={updateCvMutation.isPending}
+              >
+                Actualizar CV
+              </Button>
+            </form>
+          )}
+
           <div className={styles.panelActions}>
             <Link to="/postulaciones" className={styles.primaryLink}>
               Ver mis postulaciones
