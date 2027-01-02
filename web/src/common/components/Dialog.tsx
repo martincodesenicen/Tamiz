@@ -36,6 +36,13 @@ export function Dialog({
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    busyRef.current = busy;
+  }, [onClose, busy]);
 
   useEffect(() => {
     if (!open) {
@@ -56,9 +63,9 @@ export function Dialog({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
+      if (event.key === 'Escape' && !busyRef.current) {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -88,7 +95,7 @@ export function Dialog({
       document.body.style.overflow = previousOverflow;
       previousActive?.focus();
     };
-  }, [open, busy, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
