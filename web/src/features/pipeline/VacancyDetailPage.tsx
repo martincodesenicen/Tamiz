@@ -296,7 +296,9 @@ export function VacancyDetailPage() {
               <Link to={`/postulaciones/${item.applicationId}`} className={styles.rowLink}>
                 {item.cvLabel}
               </Link>
-              {item.isExternalUpload && <StatusTag tone="info">Externa</StatusTag>}
+              {!item.isExternalUpload && (
+                <StatusTag tone="info">Postulación pública</StatusTag>
+              )}
             </div>
             {item.executiveSummary && (
               <p className={styles.summarySnippet}>{item.executiveSummary}</p>

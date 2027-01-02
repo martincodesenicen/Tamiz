@@ -260,8 +260,8 @@ export function ApplicationDetailPage() {
           <StatusTag tone={statusTones[app.status]}>
             {applicationStatusLabels[app.status]}
           </StatusTag>
-          <StatusTag tone={app.isExternalUpload ? 'info' : 'neutral'}>
-            {app.isExternalUpload ? 'Postulación externa' : 'Cargado por recruiter'}
+		  <StatusTag tone={app.isExternalUpload ? 'neutral' : 'info'}>
+            {app.isExternalUpload ? 'Cargado por recruiter' : 'Postulación pública'}
           </StatusTag>
           <span className="tabular">Alta: {formatDateTime(app.createdAt)}</span>
           <span className="tabular">Actualizada: {formatDateTime(app.updatedAt)}</span>
@@ -432,7 +432,7 @@ export function ApplicationDetailPage() {
       <section className={styles.block}>
         <div className={styles.blockHeader}>
           <h2 className={styles.blockTitle}>Documento del candidato</h2>
-          {!app.isExternalUpload && (
+          {app.isExternalUpload && (
             <Link to={`/cvs/${app.cvDocumentId}`} className={styles.inlineLink}>
               Abrir en biblioteca de CVs
             </Link>
