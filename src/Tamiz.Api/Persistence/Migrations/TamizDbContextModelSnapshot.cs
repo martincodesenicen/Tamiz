@@ -278,6 +278,10 @@ namespace Tamiz.Api.Persistence.Migrations
 
                     b.HasIndex("LatestAnalysisRunId");
 
+                    b.HasIndex("JobPostingId", "CandidateUserId")
+                        .IsUnique()
+                        .HasFilter("\"CandidateUserId\" IS NOT NULL");
+
                     b.HasIndex("JobPostingId", "CvDocumentId")
                         .IsUnique();
 

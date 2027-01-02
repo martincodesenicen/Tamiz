@@ -11,3 +11,16 @@ export function fetchMyApplications(
     signal,
   });
 }
+
+export function updateMyApplicationCv(
+  applicationId: string,
+  payload: { cvDocumentId: string }
+): Promise<CandidateApplicationResponse> {
+  return apiRequest<CandidateApplicationResponse>(
+    `/api/applications/mine/${encodeURIComponent(applicationId)}/cv`,
+    {
+      method: 'PATCH',
+      body: payload,
+    }
+  );
+}

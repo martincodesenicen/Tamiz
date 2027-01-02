@@ -100,6 +100,19 @@ export function MyApplicationsPage() {
       align: 'right',
       render: (item) => <span className="tabular">{formatDateTime(item.updatedAt)}</span>,
     },
+    {
+      key: 'actions',
+      header: 'Acciones',
+      align: 'right',
+      render: (item) => (
+        <Link
+          to={`/analisis/nuevo?cvDocumentId=${encodeURIComponent(item.cvDocumentId)}&jobPostingId=${encodeURIComponent(item.jobPostingId)}&jobTitle=${encodeURIComponent(item.jobTitle)}`}
+          className={styles.cvLink}
+        >
+          Analizar contra oferta
+        </Link>
+      ),
+    },
   ];
 
   return (

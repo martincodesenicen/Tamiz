@@ -39,6 +39,7 @@ export function NewAnalysisPage() {
   const [selectedJobId, setSelectedJobId] = useState(
     () => searchParams.get('jobPostingId') ?? ''
   );
+  const preselectedJobTitle = searchParams.get('jobTitle');
   const [forceReanalyze, setForceReanalyze] = useState(false);
   const [localErrors, setLocalErrors] = useState<{ cv?: string; job?: string }>({});
   const [preview, setPreview] = useState<DeterministicPreviewResponse | null>(null);
@@ -247,7 +248,9 @@ export function NewAnalysisPage() {
               >
                 {selectedJobId && !jobItems.some((j) => j.id === selectedJobId) && (
                   <option value={selectedJobId}>
-                    Oferta seleccionada ({selectedJobId.slice(0, 8)})
+                    {preselectedJobTitle
+                      ? `${preselectedJobTitle} (Vacante pública)`
+                      : `Oferta seleccionada (${selectedJobId.slice(0, 8)})`}
                   </option>
                 )}
                 {jobItems.map((job) => (
@@ -281,7 +284,12 @@ export function NewAnalysisPage() {
           )}
 
           <div className={styles.actions}>
-            <Button type="submit" variant="primary" loading={runMutation.isPending} disabled={previewMutation.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={runMutation.isPending}
+              disabled={previewMutation.isPending}
+            >
               Ejecutar análisis híbrido
             </Button>
             <Button

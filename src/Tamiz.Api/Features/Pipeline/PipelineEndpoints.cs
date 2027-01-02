@@ -103,6 +103,15 @@ public static class PipelineEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithSummary("Agrega una nota privada a una postulación propia.");
 
+		appsGroup.MapPatch("/mine/{applicationId:guid}/cv", UpdateMyApplicationCvAsync)
+			.RequireAuthorization(AuthorizationPolicies.RequireCandidate)
+			.AddEndpointFilter<ValidationFilter<ApplyToPublicJobRequest>>()
+			.Produces<CandidateApplicationResponse>(StatusCodes.Status200OK)
+			.ProducesValidationProblem()
+			.ProducesProblem(StatusCodes.Status404NotFound)
+			.ProducesProblem(StatusCodes.Status409Conflict)
+			.WithSummary("Permite al candidato cambiar el CV de una postulación propia en una vacante abierta.");
+
         appsGroup.MapDelete("/{applicationId:guid}/notes/{noteId:guid}", DeleteNoteAsync)
             .RequireAuthorization(AuthorizationPolicies.RequireRecruiter)
             .Produces(StatusCodes.Status204NoContent)
@@ -214,6 +223,98 @@ public static class PipelineEndpoints
 
         return Results.Created($"/api/applications/{application.Id}", detail);
     }
+	
+	private static async Task<IResult> UpdateMyApplicationCvAsync(
+		Guid applicationId,
+		ApplyToPublicJobRequest request,
+		ClaimsPrincipal principal,
+		TamizDbContext db,
+		IDeterministicScorer scorer,
+		ISemanticEvaluator semanticEvaluator,
+		ILoggerFactory loggerFactory,
+		CancellationToken ct)
+	{
+		var candidateId = principal.GetUserId();
+
+		var application = await db.JobApplications
+			.Include(a => a.JobPosting)
+			.FirstOrDefaultAsync(a =>
+				a.Id == applicationId &&
+				a.CandidateUserId == candidateId, ct);
+
+		if (application is null)
+		{
+			return ApplicationNotFound();
+		}
+
+		if (application.JobPosting.Kind != JobPostingKind.RecruiterVacancy ||
+			application.JobPosting.Status != JobPostingStatus.Open)
+		{
+			return Results.Problem(
+				statusCode: StatusCodes.Status409Conflict,
+				title: "Vacante cerrada",
+				detail: "No es posible modificar el CV porque la vacante ya no está abierta.");
+		}
+
+		var cv = await db.CvDocuments
+			.AsNoTracking()
+			.FirstOrDefaultAsync(c => c.Id == request.CvDocumentId && c.OwnerId == candidateId, ct);
+
+		if (cv is null)
+		{
+			return CvNotFound();
+		}
+
+		if (application.CvDocumentId == cv.Id)
+		{
+			return Results.Ok(new CandidateApplicationResponse(
+				application.Id,
+				application.JobPosting.Id,
+				application.JobPosting.PublicSlug,
+				application.JobPosting.Title,
+				application.JobPosting.CompanyName,
+				cv.Id,
+				cv.Label,
+				application.Status,
+				application.CreatedAt,
+				application.UpdatedAt));
+		}
+
+		var exec = await AnalysisRunner.ExecuteOrGetCachedAsync(
+			initiatedByUserId: application.JobPosting.OwnerId,
+			audience: AnalysisAudience.Recruiter,
+			inputs: BuildInputs(cv, application.JobPosting),
+			forceReanalyze: false,
+			executeAi: false,
+			skipAiReason: PipelineRules.AwaitingRecruiterReview,
+			db: db,
+			scorer: scorer,
+			semanticEvaluator: semanticEvaluator,
+			ct: ct);
+
+		application.CvDocumentId = cv.Id;
+		application.LatestAnalysisRunId = exec.Run.Id;
+		application.UpdatedAt = DateTimeOffset.UtcNow;
+
+		await db.SaveChangesAsync(ct);
+
+		var logger = loggerFactory.CreateLogger("Tamiz.Pipeline");
+		logger.LogInformation(
+			"Candidato {CandidateId} actualizó el CV de su postulación {ApplicationId}: cv={CvId}",
+			candidateId, application.Id, cv.Id);
+
+		return Results.Ok(new CandidateApplicationResponse(
+			application.Id,
+			application.JobPosting.Id,
+			application.JobPosting.PublicSlug,
+			application.JobPosting.Title,
+			application.JobPosting.CompanyName,
+			cv.Id,
+			cv.Label,
+			application.Status,
+			application.CreatedAt,
+			application.UpdatedAt));
+	}
 
     private static async Task<IResult> BatchCreateApplicationsAsync(
         Guid jobId,
@@ -541,17 +642,17 @@ public static class PipelineEndpoints
             return CvNotFound();
         }
 
-        var exists = await db.JobApplications
-            .AsNoTracking()
-            .AnyAsync(a => a.JobPostingId == job.Id && a.CvDocumentId == cv.Id, ct);
+		var exists = await db.JobApplications
+			.AsNoTracking()
+			.AnyAsync(a => a.JobPostingId == job.Id && a.CandidateUserId == candidateId, ct);
 
-        if (exists)
-        {
-            return Results.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "Postulación duplicada",
-                detail: "Ya te postulaste a esta vacante con esa misma versión de CV.");
-        }
+		if (exists)
+		{
+			return Results.Problem(
+				statusCode: StatusCodes.Status409Conflict,
+				title: "Postulación duplicada",
+				detail: "Ya te postulaste a esta vacante. Podés actualizar el CV enviado desde tu postulación.");
+		}
 
         // La corrida pertenece al recruiter (Audiencia Recruiter) y no dispara IA automáticamente
         // para proteger la cuota del proveedor frente a postulaciones públicas masivas.

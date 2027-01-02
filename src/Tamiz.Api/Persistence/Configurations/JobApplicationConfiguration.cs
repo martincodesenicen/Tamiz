@@ -42,6 +42,10 @@ public sealed class JobApplicationConfiguration : IEntityTypeConfiguration<JobAp
             .OnDelete(DeleteBehavior.SetNull);
 
         builder.HasIndex(a => new { a.JobPostingId, a.CvDocumentId }).IsUnique();
+		
+		builder.HasIndex(a => new { a.JobPostingId, a.CandidateUserId })
+			.IsUnique()
+			.HasFilter("\"CandidateUserId\" IS NOT NULL");
 
         builder.HasIndex(a => new { a.JobPostingId, a.Status, a.CreatedAt })
             .IsDescending(false, false, true);

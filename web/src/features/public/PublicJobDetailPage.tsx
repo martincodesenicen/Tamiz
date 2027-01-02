@@ -61,7 +61,33 @@ export function PublicJobDetailPage() {
     queryFn: ({ signal }) => fetchCandidateCvs(cvPage, CV_PAGE_SIZE, signal),
     enabled: isCandidate && jobQuery.isSuccess,
   });
+  
+	const myAppsQuery = useQuery({
+	  queryKey: ['my-applications', 'public-job-check'],
+	  queryFn: ({ signal }) => fetchMyApplications(1, 50, signal),
+	  enabled: isCandidate && jobQuery.isSuccess,
+	});
+	
+	const existingApplication =
+	  application ??
+	  myAppsQuery.data?.items.find((item) => item.jobPostingId === jobQuery.data?.id) ??
+	  null;
 
+
+	const updateCvMutation = useMutation({
+	  mutationFn: (cvDocumentId: string) => {
+		if (!existingApplication) {
+		  throw new Error('No hay postulación para actualizar.');
+		}
+		return updateMyApplicationCv(existingApplication.applicationId, { cvDocumentId });
+	  },
+	  onSuccess: (updated) => {
+		setApplication(updated);
+		setLocalError(null);
+		notify('CV de la postulación actualizado.', 'success');
+		void myAppsQuery.refetch();
+	  },
+	});
   const cvItems = cvsQuery.data?.items ?? [];
   const activeCvId =
     cvItems.some((item) => item.id === selectedCvId) ? selectedCvId : cvItems[0]?.id ?? '';
