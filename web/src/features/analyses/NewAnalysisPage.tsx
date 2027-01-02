@@ -22,6 +22,7 @@ import {
 import { cvFormatLabels, formatScore, jobKindLabels } from '../../common/lib/format';
 import { fetchCvs } from '../cvs/api';
 import { fetchJobs } from '../jobs/api';
+import { fetchMyApplications } from '../pipeline/candidateApi';
 import { DeterministicBreakdown } from './AnalysisReportView';
 import { createAnalysis, previewDeterministicAnalysis } from './api';
 import styles from './NewAnalysisPage.module.css';
@@ -44,6 +45,8 @@ export function NewAnalysisPage() {
   const [localErrors, setLocalErrors] = useState<{ cv?: string; job?: string }>({});
   const [preview, setPreview] = useState<DeterministicPreviewResponse | null>(null);
 
+  const isCandidate = user?.role === 'Candidate';
+
   const cvsQuery = useQuery({
     queryKey: ['cvs', 'analysis-picker'],
     queryFn: ({ signal }) => fetchCvs(1, 50, signal),
@@ -54,11 +57,30 @@ export function NewAnalysisPage() {
     queryFn: ({ signal }) => fetchJobs({ page: 1, pageSize: 50, signal }),
   });
 
+  const myAppsQuery = useQuery({
+    queryKey: ['my-applications', 'analysis-picker'],
+    queryFn: ({ signal }) => fetchMyApplications(1, 50, signal),
+    enabled: isCandidate,
+  });
+
   const cvItems = cvsQuery.data?.items ?? [];
   const jobItems = jobsQuery.data?.items ?? [];
 
+  const jobOptions = [
+    ...jobItems.map((job) => ({
+      id: job.id,
+      label: `${job.title} (${jobKindLabels[job.kind]})`,
+    })),
+    ...(myAppsQuery.data?.items ?? [])
+      .filter((app) => !jobItems.some((j) => j.id === app.jobPostingId))
+      .map((app) => ({
+        id: app.jobPostingId,
+        label: `${app.jobTitle} (Vacante pública)`,
+      })),
+  ];
+
   const activeCvId = selectedCvId || cvItems[0]?.id || '';
-  const activeJobId = selectedJobId || jobItems[0]?.id || '';
+  const activeJobId = selectedJobId || jobOptions[0]?.id || '';
 
   const previewMutation = useMutation({
     mutationFn: previewDeterministicAnalysis,
@@ -131,7 +153,7 @@ export function NewAnalysisPage() {
     });
   };
 
-  if (cvsQuery.isPending || jobsQuery.isPending) {
+  if (cvsQuery.isPending || jobsQuery.isPending || (isCandidate && myAppsQuery.isPending)) {
     return (
       <section className={styles.section}>
         <Skeleton width="8rem" height="1rem" />
@@ -157,7 +179,7 @@ export function NewAnalysisPage() {
     );
   }
 
-  if (cvItems.length === 0 || (jobItems.length === 0 && !selectedJobId)) {
+  if (cvItems.length === 0 || (jobOptions.length === 0 && !selectedJobId)) {
     return (
       <section className={styles.section}>
         <Link to="/analisis" className={styles.backLink}>
@@ -174,7 +196,7 @@ export function NewAnalysisPage() {
           action={
             <div className={styles.helperLinks}>
               <Link to="/cvs">Ir a CVs</Link>
-              {user?.role === 'Candidate' && <Link to="/ofertas">Ir a ofertas privadas</Link>}
+              {isCandidate && <Link to="/ofertas">Ir a ofertas privadas</Link>}
             </div>
           }
         />
@@ -246,16 +268,16 @@ export function NewAnalysisPage() {
                 disabled={isBusy}
                 aria-invalid={jobError ? true : undefined}
               >
-                {selectedJobId && !jobItems.some((j) => j.id === selectedJobId) && (
+                {selectedJobId && !jobOptions.some((j) => j.id === selectedJobId) && (
                   <option value={selectedJobId}>
                     {preselectedJobTitle
                       ? `${preselectedJobTitle} (Vacante pública)`
                       : `Oferta seleccionada (${selectedJobId.slice(0, 8)})`}
                   </option>
                 )}
-                {jobItems.map((job) => (
+                {jobOptions.map((job) => (
                   <option key={job.id} value={job.id}>
-                    {job.title} ({jobKindLabels[job.kind]})
+                    {job.label}
                   </option>
                 ))}
               </Select>
